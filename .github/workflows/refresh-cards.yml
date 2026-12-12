@@ -1,0 +1,20 @@
+name: Refresh cards snapshot
+on:
+  schedule:
+    - cron: "0 */6 * * *"   # every 6 hours
+  workflow_dispatch:        # lets you run it by hand from the Actions tab
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download cards
+        run: curl -fsSL https://api.playmonumenta.com/runestones -o cards.json
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add cards.json
+          git diff --cached --quiet || (git commit -m "Update cards snapshot" && git push)
