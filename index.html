@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Runestones Deck Builder</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1d2330;--mut:#667085;--line:#d5d9e2;--card:#f5f6fa;--ok:#1a7f37;--bad:#c62828;--acc:#3d6fd1}
+@media(prefers-color-scheme:dark){:root{--bg:#161a22;--fg:#e8ebf2;--mut:#9aa3b5;--line:#2d3342;--card:#1e2430;--ok:#4cc26a;--bad:#ff6b6b;--acc:#7aa2f7}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0}#src{color:var(--mut);font-size:12px}
+main{display:grid;grid-template-columns:1fr 340px;gap:16px;padding:16px;max-width:1200px;margin:auto}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+button{cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
+.bar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}.bar input{flex:1;min-width:140px}
+.row{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-bottom:1px solid var(--line)}
+.row .m{flex:1;min-width:0}.row b{font-weight:600}.d{color:var(--mut);font-size:12px;white-space:pre-line}
+.tag{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid var(--line);color:var(--mut)}
+.Boss{color:#c0392b}.Elite{color:#b8860b}
+aside{position:sticky;top:8px;align-self:start;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--card)}
+.ok{color:var(--ok)}.no{color:var(--bad)}aside h3{margin:12px 0 4px;font-size:13px}
+#warn{color:var(--bad);font-size:12px}
+</style></head><body>
+<header><h1>Runestones Deck Builder</h1><span id="src">Loading cards…</span></header>
+<main>
+<section><div class="bar">
+<input id="q" placeholder="Search name / text">
+<select id="ft"><option value="">All tiers</option><option>Normal</option><option>Elite</option><option>Boss</option></select>
+<select id="fy"><option value="">All types</option><option>Mob</option><option>Artifact</option><option>Spell</option></select></div>
+<div id="list"></div></section>
+<aside><div id="rules"></div><div id="warn"></div><h3>Deck</h3><div id="deck"></div>
+<div class="bar" style="margin-top:10px"><button id="share">Copy share link</button><button id="clear">Clear</button></div></aside>
+</main>
+<script>
+const API='https://api.playmonumenta.com/runestones';
+/*RULES*/
+const LIM={Normal:3,Elite:1,Boss:1};
+const R={min:27,max:45,bossCounts:true};   // bossCounts: does the Boss count toward the 27-45 total?
+const isCorr=c=>(c.description||'').split('\n').some(l=>l.trim()==='Corrupted');
+function stats(deck,by){let t=0,b=0,e=0,k=0;for(const id in deck){const c=by[id],n=deck[id];if(!c)continue;t+=n;if(c.tier==='Boss')b+=n;if(c.tier==='Elite')e+=n;if(isCorr(c))k+=n}
+ return{total:t-(R.bossCounts?0:b),boss:b,elite:e,corr:k}}
+function check(deck,by){const s=stats(deck,by),over=[];for(const id in deck){const c=by[id];if(c&&deck[id]>LIM[c.tier])over.push(c.name)}
+ return[{ok:s.total>=R.min&&s.total<=R.max,t:`Cards: ${s.total} (${R.min}–${R.max})`},
+ {ok:s.boss===1,t:`Boss: ${s.boss} / 1`},
+ {ok:3*s.elite<=s.total,t:`Elite: ${s.elite} (max ${Math.floor(s.total/3)} at this size)`},
+ {ok:s.corr<=1,t:`Corrupted: ${s.corr} / 1`},
+ {ok:!over.length,t:over.length?`Over copy limit: ${over.join(', ')}`:'Copy limits (Normal 3, Elite 1)'}]}
+function canAdd(deck,by,c){const n=deck[c.id]||0,s=stats(deck,by);
+ return n<LIM[c.tier]&&s.total<R.max&&!(c.tier==='Boss'&&s.boss>=1)&&!(isCorr(c)&&s.corr>=1)}
+/*END*/
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+const SYM={fire:'Ⓕ',water:'Ⓦ',earth:'Ⓔ',air:'Ⓐ',light:'Ⓛ',dark:'Ⓓ'},CI='⓪①②③④⑤⑥⑦⑧⑨';
+const cost=c=>{const m=c.mana_cost||{};let s=m.nihilo?(CI[m.nihilo]||m.nihilo):'';for(const k in SYM)s+=SYM[k].repeat(m[k]||0);return s||'Ⓞ'};
+const tot=c=>Object.values(c.mana_cost||{}).reduce((a,b)=>a+b,0);
+let cards=[],by={},deck={},missing=0;
+async function load(){try{const r=await fetch(API,{cache:'no-store'});if(!r.ok)throw 0;$('#src').textContent='Source: live API';return(await r.json()).cards}
+ catch(e){const r=await fetch('cards.json');$('#src').textContent='Source: saved snapshot (live API unreachable)';return(await r.json()).cards}}
+function readHash(){const m=location.hash.match(/d=([^&]*)/);deck={};missing=0;if(!m)return;
+ for(const p of m[1].split(',')){const[i,n]=p.split('x').map(Number);if(by[i])deck[i]=n;else if(i)missing++}}
+const writeHash=()=>history.replaceState(null,'','#d='+Object.entries(deck).map(([i,n])=>i+'x'+n).join(','));
+function render(){
+ const q=$('#q').value.toLowerCase(),ft=$('#ft').value,fy=$('#fy').value;
+ $('#list').innerHTML=cards.filter(c=>(!ft||c.tier===ft)&&(!fy||c.type===fy)&&(!q||(c.name+' '+c.description).toLowerCase().includes(q)))
+  .map(c=>`<div class="row"><div class="m"><b>${esc(c.name)}</b> <span class="tag ${c.tier}">${c.tier}</span> <span class="tag">${c.type}</span> ${cost(c)}
+  ${c.type==='Mob'?` · ${c.power}/${c.health}`:''}${c.species?.length?` · ${esc(c.species.join(', '))}`:''}<div class="d">${esc(c.description)}</div></div>
+  <button data-add="${c.id}" ${canAdd(deck,by,c)?'':'disabled'}>+</button></div>`).join('')||'<p>No cards match.</p>';
+ $('#rules').innerHTML=check(deck,by).map(r=>`<div class="${r.ok?'ok':'no'}">${r.ok?'✔':'✘'} ${esc(r.t)}</div>`).join('');
+ $('#warn').textContent=missing?`${missing} card(s) in this link no longer exist and were removed.`:'';
+ const o={Boss:0,Elite:1,Normal:2};
+ $('#deck').innerHTML=Object.keys(deck).map(i=>by[i]).sort((a,b)=>o[a.tier]-o[b.tier]||tot(a)-tot(b)||a.name.localeCompare(b.name))
+  .map(c=>`<div class="row" style="padding:4px 0"><div class="m"><span class="${c.tier}">${esc(c.name)}</span> ${cost(c)}</div>×${deck[c.id]}
+  <button data-rm="${c.id}">−</button></div>`).join('')||'<span class="d">Add cards with “+”.</span>'}
+document.addEventListener('click',e=>{const a=e.target.dataset.add,r=e.target.dataset.rm;
+ if(a&&canAdd(deck,by,by[a]))deck[a]=(deck[a]||0)+1;
+ if(r&&--deck[r]<=0)delete deck[r];
+ if(a||r){missing=0;writeHash();render()}});
+['#q','#ft','#fy'].forEach(s=>$(s).addEventListener('input',render));
+$('#clear').onclick=()=>{deck={};missing=0;writeHash();render()};
+$('#share').onclick=async()=>{await navigator.clipboard.writeText(location.href);$('#share').textContent='Copied!';setTimeout(()=>$('#share').textContent='Copy share link',1500)};
+load().then(all=>{cards=all.filter(c=>c.obtainable&&c.tier!=='Token').sort((a,b)=>tot(a)-tot(b)||a.name.localeCompare(b.name));
+ by=Object.fromEntries(cards.map(c=>[c.id,c]));readHash();render()})
+ .catch(()=>{$('#src').textContent='Could not load cards (API blocked and no cards.json yet — run the GitHub Action once).'});
+</script></body></html>
