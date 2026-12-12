@@ -19,6 +19,10 @@ button{cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
 aside{position:sticky;top:8px;align-self:start;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--card)}
 .ok{color:var(--ok)}.no{color:var(--bad)}aside h3{margin:12px 0 4px;font-size:13px}
 #warn{color:var(--bad);font-size:12px}
+.chips button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.bars{display:flex;align-items:flex-end;gap:4px;height:92px}
+.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:11px;color:var(--mut)}
+.bars i{display:block;width:100%;background:var(--acc);border-radius:3px 3px 0 0}
 </style></head><body>
 <header><h1>Runestones Deck Builder</h1><span id="src">Loading cards…</span></header>
 <main>
@@ -26,9 +30,10 @@ aside{position:sticky;top:8px;align-self:start;border:1px solid var(--line);bord
 <input id="q" placeholder="Search name / text">
 <select id="ft"><option value="">All tiers</option><option>Normal</option><option>Elite</option><option>Boss</option></select>
 <select id="fy"><option value="">All types</option><option>Mob</option><option>Artifact</option><option>Spell</option></select></div>
+<div class="bar chips" id="chips"></div>
 <div id="list"></div></section>
-<aside><div id="rules"></div><div id="warn"></div><h3>Deck</h3><div id="deck"></div>
-<div class="bar" style="margin-top:10px"><button id="share">Copy share link</button><button id="clear">Clear</button></div></aside>
+<aside><div id="rules"></div><div id="warn"></div><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Deck</h3><div id="deck"></div>
+<div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button></div></aside>
 </main>
 <script>
 const API='https://api.playmonumenta.com/runestones';
@@ -51,7 +56,12 @@ const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,m=>(
 const SYM={fire:'Ⓕ',water:'Ⓦ',earth:'Ⓔ',air:'Ⓐ',light:'Ⓛ',dark:'Ⓓ'},CI='⓪①②③④⑤⑥⑦⑧⑨';
 const cost=c=>{const m=c.mana_cost||{};let s=m.nihilo?(CI[m.nihilo]||m.nihilo):'';for(const k in SYM)s+=SYM[k].repeat(m[k]||0);return s||'Ⓞ'};
 const tot=c=>Object.values(c.mana_cost||{}).reduce((a,b)=>a+b,0);
-let cards=[],by={},deck={},missing=0;
+let cards=[],by={},deck={},missing=0,sel=new Set();
+const COLS=[['fire','Ⓕ Fire'],['water','Ⓦ Water'],['earth','Ⓔ Earth'],['air','Ⓐ Air'],['light','Ⓛ Light'],['dark','Ⓓ Dark'],['none','Colorless']];
+const colorOf=c=>Object.keys(c.mana_cost||{}).filter(k=>k!=='nihilo'&&c.mana_cost[k]>0);
+const colorOk=c=>{if(!sel.size)return true;const cs=colorOf(c);
+ if($('#fm').value==='only')return cs.every(k=>sel.has(k));
+ return cs.length?cs.some(k=>sel.has(k)):sel.has('none')};
 async function load(){try{const r=await fetch(API,{cache:'no-store'});if(!r.ok)throw 0;$('#src').textContent='Source: live API';return(await r.json()).cards}
  catch(e){const r=await fetch('cards.json');$('#src').textContent='Source: saved snapshot (live API unreachable)';return(await r.json()).cards}}
 function readHash(){const m=location.hash.match(/d=([^&]*)/);deck={};missing=0;if(!m)return;
@@ -59,21 +69,30 @@ function readHash(){const m=location.hash.match(/d=([^&]*)/);deck={};missing=0;i
 const writeHash=()=>history.replaceState(null,'','#d='+Object.entries(deck).map(([i,n])=>i+'x'+n).join(','));
 function render(){
  const q=$('#q').value.toLowerCase(),ft=$('#ft').value,fy=$('#fy').value;
- $('#list').innerHTML=cards.filter(c=>(!ft||c.tier===ft)&&(!fy||c.type===fy)&&(!q||(c.name+' '+c.description).toLowerCase().includes(q)))
+ $('#list').innerHTML=cards.filter(c=>(!ft||c.tier===ft)&&(!fy||c.type===fy)&&(!q||(c.name+' '+c.description).toLowerCase().includes(q))&&colorOk(c))
   .map(c=>`<div class="row"><div class="m"><b>${esc(c.name)}</b> <span class="tag ${c.tier}">${c.tier}</span> <span class="tag">${c.type}</span> ${cost(c)}
   ${c.type==='Mob'?` · ${c.power}/${c.health}`:''}${c.species?.length?` · ${esc(c.species.join(', '))}`:''}<div class="d">${esc(c.description)}</div></div>
   <button data-add="${c.id}" ${canAdd(deck,by,c)?'':'disabled'}>+</button></div>`).join('')||'<p>No cards match.</p>';
+ $('#chips').innerHTML=COLS.map(([k,l])=>`<button data-col="${k}" class="${sel.has(k)?'on':''}">${l}</button>`).join('')+
+  `<select id="fm"><option value="any">Any selected rune</option><option value="only"${$('#fm')?.value==='only'?' selected':''}>Only selected runes (+colorless)</option></select>`;
+ const b=Array(8).fill(0);for(const i in deck)if(by[i])b[Math.min(7,tot(by[i]))]+=deck[i];const mx=Math.max(1,...b);
+ $('#curve').innerHTML=b.map((n,i)=>`<div><span>${n||''}</span><i style="height:${n/mx*60}px"></i>${i===7?'7+':i}</div>`).join('');
+ $('#cmd').disabled=!Object.keys(deck).length;
  $('#rules').innerHTML=check(deck,by).map(r=>`<div class="${r.ok?'ok':'no'}">${r.ok?'✔':'✘'} ${esc(r.t)}</div>`).join('');
  $('#warn').textContent=missing?`${missing} card(s) in this link no longer exist and were removed.`:'';
  const o={Boss:0,Elite:1,Normal:2};
  $('#deck').innerHTML=Object.keys(deck).map(i=>by[i]).sort((a,b)=>o[a.tier]-o[b.tier]||tot(a)-tot(b)||a.name.localeCompare(b.name))
   .map(c=>`<div class="row" style="padding:4px 0"><div class="m"><span class="${c.tier}">${esc(c.name)}</span> ${cost(c)}</div>×${deck[c.id]}
   <button data-rm="${c.id}">−</button></div>`).join('')||'<span class="d">Add cards with “+”.</span>'}
-document.addEventListener('click',e=>{const a=e.target.dataset.add,r=e.target.dataset.rm;
+document.addEventListener('click',e=>{const a=e.target.dataset.add,r=e.target.dataset.rm,k=e.target.dataset.col;
+ if(k){sel.has(k)?sel.delete(k):sel.add(k);render()}
  if(a&&canAdd(deck,by,by[a]))deck[a]=(deck[a]||0)+1;
  if(r&&--deck[r]<=0)delete deck[r];
  if(a||r){missing=0;writeHash();render()}});
 ['#q','#ft','#fy'].forEach(s=>$(s).addEventListener('input',render));
+document.addEventListener('change',e=>{if(e.target.id==='fm')render()});
+$('#cmd').onclick=async()=>{const ids=[];for(const i of Object.keys(deck).map(Number).sort((a,b)=>a-b))for(let n=0;n<deck[i];n++)ids.push(i);
+ await navigator.clipboard.writeText(`/runestonebag import [${ids.join(',')}]`);$('#cmd').textContent='Copied!';setTimeout(()=>$('#cmd').textContent='Copy in-game command',1500)};
 $('#clear').onclick=()=>{deck={};missing=0;writeHash();render()};
 $('#share').onclick=async()=>{await navigator.clipboard.writeText(location.href);$('#share').textContent='Copied!';setTimeout(()=>$('#share').textContent='Copy share link',1500)};
 load().then(all=>{cards=all.filter(c=>c.obtainable&&c.tier!=='Token').sort((a,b)=>tot(a)-tot(b)||a.name.localeCompare(b.name));
