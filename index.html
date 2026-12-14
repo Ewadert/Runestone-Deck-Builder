@@ -23,13 +23,14 @@ details{position:relative;margin-bottom:10px}summary{list-style:none;display:inl
 summary::-webkit-details-marker{display:none}
 .kwpanel{position:absolute;z-index:5;top:34px;left:0;width:300px;max-width:92vw;max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .tag.t-Mob{background:#E0D3B9;border-color:#E0D3B9;color:#1d2330}.tag.t-Spell{background:#508CA8;border-color:#508CA8;color:#10151c}.tag.t-Artifact{background:#AE4C3E;border-color:#AE4C3E;color:#fff}
+.seg{margin-left:auto;display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .k{padding:0 3px;border-radius:3px;font-weight:600}.kwg small{display:block;color:var(--mut);margin:8px 0 2px}.kwg label{display:flex;gap:6px;align-items:center;padding:2px 0;cursor:pointer}.kwg label span{margin-left:auto;color:var(--mut);font-size:12px}
 .chips button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .bars{display:flex;align-items:flex-end;gap:4px;height:92px}
 .bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:11px;color:var(--mut)}
 .bars i{display:block;width:100%;background:var(--acc);border-radius:3px 3px 0 0}
 </style></head><body>
-<header><h1>Runestones Deck Builder</h1><span id="src">Loading cards…</span></header>
+<header><h1>Runestones Deck Builder</h1><span id="src">Loading cards…</span><span class="seg"><button data-lang="en">EN</button><button data-lang="zh">中文</button></span></header>
 <main>
 <section><div class="bar">
 <input id="q" placeholder="Search name / text">
@@ -64,6 +65,13 @@ const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,m=>(
 const SYM={fire:'Ⓕ',water:'Ⓦ',earth:'Ⓔ',air:'Ⓐ',light:'Ⓛ',dark:'Ⓓ'},CI='⓪①②③④⑤⑥⑦⑧⑨';
 const cost=c=>{const m=c.mana_cost||{};let s=m.nihilo?(CI[m.nihilo]||m.nihilo):'';for(const k in SYM)s+=SYM[k].repeat(m[k]||0);return s||'Ⓞ'};
 const tot=c=>Object.values(c.mana_cost||{}).reduce((a,b)=>a+b,0);
+let lang=(()=>{try{return localStorage.getItem('lang')==='zh'?'zh':'en'}catch(e){return'en'}})(),zhMap=null;
+const desc=c=>lang==='zh'&&zhMap&&zhMap[c.id]!=null?zhMap[c.id]:c.description;
+async function setLang(l){let failed=false;
+ if(l==='zh'&&!zhMap){try{const r=await fetch('cards_zh.json');if(!r.ok)throw 0;zhMap=Object.fromEntries((await r.json()).cards.map(c=>[c.id,c.description]))}catch(e){failed=true;l='en'}}
+ lang=l;try{localStorage.setItem('lang',l)}catch(e){}
+ document.querySelectorAll('[data-lang]').forEach(b=>b.classList.toggle('on',b.dataset.lang===l));render();
+ if(failed)$('#src').textContent+=' · cards_zh.json not found, showing English'}
 let cards=[],by={},deck={},missing=0,sel=new Set(),kwN={};
 const COLS=[['fire','Ⓕ Fire'],['water','Ⓦ Water'],['earth','Ⓔ Earth'],['air','Ⓐ Air'],['light','Ⓛ Light'],['dark','Ⓓ Dark'],['none','Colorless']];
 /*KW*/
@@ -103,9 +111,9 @@ function readHash(){const m=location.hash.match(/d=([^&]*)/);deck={};missing=0;i
 const writeHash=()=>history.replaceState(null,'','#d='+Object.entries(deck).map(([i,n])=>i+'x'+n).join(','));
 function render(){
  const q=$('#q').value.toLowerCase(),ft=$('#ft').value,fy=$('#fy').value;
- $('#list').innerHTML=cards.filter(c=>(!ft||c.tier===ft)&&(!fy||c.type===fy)&&(!q||(c.name+' '+c.description).toLowerCase().includes(q))&&colorOk(c)&&kwOk(c))
+ $('#list').innerHTML=cards.filter(c=>(!ft||c.tier===ft)&&(!fy||c.type===fy)&&(!q||(c.name+' '+c.description+' '+(lang==='zh'&&zhMap?zhMap[c.id]||'':'')).toLowerCase().includes(q))&&colorOk(c)&&kwOk(c))
   .map(c=>`<div class="row"><div class="m"><b>${esc(c.name)}</b> <span class="tag ${c.tier}">${c.tier}</span> <span class="tag t-${esc(c.type)}">${c.type}</span> ${cost(c)}
-  ${c.type==='Mob'?` · ${c.power}/${c.health}`:''}${c.species?.length?` · ${esc(c.species.join(', '))}`:''}<div class="d">${hl(c.description,esc)}</div></div>
+  ${c.type==='Mob'?` · ${c.power}/${c.health}`:''}${c.species?.length?` · ${esc(c.species.join(', '))}`:''}<div class="d">${hl(desc(c),esc)}</div></div>
   <button data-add="${c.id}" ${canAdd(deck,by,c)?'':'disabled'}>+</button></div>`).join('')||'<p>No cards match.</p>';
  $('#chips').innerHTML=COLS.map(([k,l])=>`<button data-col="${k}" class="${sel.has(k)?'on':''}">${l}</button>`).join('')+
   `<select id="fm"><option value="any">Any selected rune</option><option value="only"${$('#fm')?.value==='only'?' selected':''}>Only selected runes (+colorless)</option></select>`;
@@ -119,7 +127,8 @@ function render(){
  $('#deck').innerHTML=Object.keys(deck).map(i=>by[i]).sort((a,b)=>o[a.tier]-o[b.tier]||tot(a)-tot(b)||a.name.localeCompare(b.name))
   .map(c=>`<div class="row" style="padding:4px 0"><div class="m"><span class="${c.tier}">${esc(c.name)}</span> ${cost(c)}</div>×${deck[c.id]}
   <button data-rm="${c.id}">−</button></div>`).join('')||'<span class="d">Add cards with “+”.</span>'}
-document.addEventListener('click',e=>{const a=e.target.dataset.add,r=e.target.dataset.rm,k=e.target.dataset.col;
+document.addEventListener('click',e=>{const a=e.target.dataset.add,r=e.target.dataset.rm,k=e.target.dataset.col,lg=e.target.dataset.lang;
+ if(lg)setLang(lg);
  if(!e.target.closest('#kwbox'))$('#kwbox').open=false;
  if(k){sel.has(k)?sel.delete(k):sel.add(k);render()}
  if(a&&canAdd(deck,by,by[a]))deck[a]=(deck[a]||0)+1;
@@ -135,6 +144,6 @@ $('#share').onclick=async()=>{await navigator.clipboard.writeText(location.href)
 load().then(all=>{cards=all.filter(c=>c.obtainable&&c.tier!=='Token').sort((a,b)=>tot(a)-tot(b)||a.name.localeCompare(b.name));
  cards.forEach(c=>{c.kw=kwOf(c.description);c.kw.forEach(k=>kwN[k]=(kwN[k]||0)+1)});
  by=Object.fromEntries(cards.map(c=>[c.id,c]));
- $('#kwchips').innerHTML=Object.keys(KW).map(g=>`<div class="kwg"><small>${g}</small>`+KWL.filter(k=>k[0]===g&&kwN[k[1]]).map(k=>`<label><input type="checkbox" data-kw="${esc(k[1])}"> ${esc(k[1])} <span>${kwN[k[1]]}</span></label>`).join('')+'</div>').join('');readHash();render()})
+ $('#kwchips').innerHTML=Object.keys(KW).map(g=>`<div class="kwg"><small>${g}</small>`+KWL.filter(k=>k[0]===g&&kwN[k[1]]).map(k=>`<label><input type="checkbox" data-kw="${esc(k[1])}"> ${esc(k[1])} <span>${kwN[k[1]]}</span></label>`).join('')+'</div>').join('');readHash();setLang(lang)})
  .catch(()=>{$('#src').textContent='Could not load cards (API blocked and no cards.json yet — run the GitHub Action once).'});
 </script></body></html>
