@@ -19,6 +19,11 @@ button{cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
 aside{position:sticky;top:8px;align-self:start;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--card)}
 .ok{color:var(--ok)}.no{color:var(--bad)}aside h3{margin:12px 0 4px;font-size:13px}
 #warn{color:var(--bad);font-size:12px}
+details{position:relative;margin-bottom:10px}summary{list-style:none;display:inline-block;cursor:pointer;padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+summary::-webkit-details-marker{display:none}
+.kwpanel{position:absolute;z-index:5;top:34px;left:0;width:300px;max-width:92vw;max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.tag.t-Mob{background:#E0D3B9;border-color:#E0D3B9;color:#1d2330}.tag.t-Spell{background:#508CA8;border-color:#508CA8;color:#10151c}.tag.t-Artifact{background:#AE4C3E;border-color:#AE4C3E;color:#fff}
+.k{padding:0 3px;border-radius:3px;font-weight:600}.kwg small{display:block;color:var(--mut);margin:8px 0 2px}.kwg label{display:flex;gap:6px;align-items:center;padding:2px 0;cursor:pointer}.kwg label span{margin-left:auto;color:var(--mut);font-size:12px}
 .chips button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .bars{display:flex;align-items:flex-end;gap:4px;height:92px}
 .bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:11px;color:var(--mut)}
@@ -31,6 +36,9 @@ aside{position:sticky;top:8px;align-self:start;border:1px solid var(--line);bord
 <select id="ft"><option value="">All tiers</option><option>Normal</option><option>Elite</option><option>Boss</option></select>
 <select id="fy"><option value="">All types</option><option>Mob</option><option>Artifact</option><option>Spell</option></select></div>
 <div class="bar chips" id="chips"></div>
+<details id="kwbox"><summary id="kwsum">Keywords ▾</summary><div class="kwpanel">
+<div class="bar">Match <select id="km"><option value="all">all selected</option><option value="any">any selected</option></select> <button id="kwclear">Clear</button></div>
+<div id="kwchips"></div></div></details>
 <div id="list"></div></section>
 <aside><div id="rules"></div><div id="warn"></div><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Deck</h3><div id="deck"></div>
 <div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button></div></aside>
@@ -56,8 +64,34 @@ const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,m=>(
 const SYM={fire:'Ⓕ',water:'Ⓦ',earth:'Ⓔ',air:'Ⓐ',light:'Ⓛ',dark:'Ⓓ'},CI='⓪①②③④⑤⑥⑦⑧⑨';
 const cost=c=>{const m=c.mana_cost||{};let s=m.nihilo?(CI[m.nihilo]||m.nihilo):'';for(const k in SYM)s+=SYM[k].repeat(m[k]||0);return s||'Ⓞ'};
 const tot=c=>Object.values(c.mana_cost||{}).reduce((a,b)=>a+b,0);
-let cards=[],by={},deck={},missing=0,sel=new Set();
+let cards=[],by={},deck={},missing=0,sel=new Set(),kwN={};
 const COLS=[['fire','Ⓕ Fire'],['water','Ⓦ Water'],['earth','Ⓔ Earth'],['air','Ⓐ Air'],['light','Ⓛ Light'],['dark','Ⓓ Dark'],['none','Colorless']];
+/*KW*/
+const KW={Triggers:[['On Summon'],['On Death'],['On Kill'],['On Attack'],['On Hurt'],['On Quest Complete'],['On Mob Attack'],['On Direct Attack'],
+ ['On Upkeep',/\bOn (?:either |your opponent['’]s )?Upkeep\b/],['On End Phase',/\bOn (?:either |your opponent['’]s )?End Phase\b/]],
+ 'Activation':[['Active'],['Aggressive'],['Supportive']],
+ 'Combat':[['Flying'],['Anti-Air'],['Adrenaline'],['Ranged'],['Defender'],['Invisible'],['Knockback'],['Quake'],['Brawl'],['Brawler'],['Jump Boost'],['Bypass'],['Sweeping Edge'],['Life Drain'],['Triage'],['Ignore Protection'],['Arcane Strike'],['Chain Lightning'],['Elemental Arrows'],['Eagle Eye'],["Ixume's Call",/\bIxume['’]s Call\b/]],
+ 'Defense':[['Melee Protection'],['Magic Protection'],['Fire Immune'],['Thorns'],['Hearty'],['Absorption'],['Sanctified'],['Invulnerable'],['Stat Decrease Immune'],['Negate Immune']],
+ 'Status':[['Inferno'],['On Fire'],['Poisonous'],['Poison'],['Blighted'],['Dreaming'],['Frozen',/\b(?:Frozen|Freeze)\b/],['Negated',/\bNegate(?:d)?\b(?! Immune)/],['Clucking'],['Grounded'],['Marked'],['Soul Link'],['Summoning Sickness']],
+ 'Other':[['Quest'],['Scry'],['Corrupted'],['Kicker'],['Evolve'],['Possess'],['Doom'],['Re-Equip']]};
+const KWL=Object.entries(KW).flatMap(([g,a])=>a.map(([l,re])=>[g,l,re||new RegExp('\\b'+l.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b')]));
+const kwOf=d=>new Set(KWL.filter(k=>k[2].test(d||'')).map(k=>k[1]));
+/*ENDKW*/
+/*HL*/
+const PILL=true;   // true: each coloured keyword sits on a light/dark chip so every colour stays readable; false: colour the text only
+const KCOL={"Active":"#7b6990","On Summon":"#5a8360","On Upkeep":"#22a15b","On Death":"#61458c","On End Phase":"#CA83B9","On Kill":"#9C6B2D","On Quest Complete":"#FA9214","Quest":"#FA9214","On Hurt":"#4964DE","Defender":"#4771A8","On Attack":"#9C6B2D","On Mob Attack":"#9C6B2D","On Direct Attack":"#9C6B2D","Supportive":"#4D9525","Aggressive":"#BF3326","Flying":"#737373","Anti-Air":"#A06C1E","Adrenaline":"#897720","Ranged":"#7D63AB","Invisible":"#737662","Knockback":"#5D7891","Quake":"#57350D","Brawl":"#B35000","Brawler":"#006329","Jump Boost":"#737A4C","Bypass":"#484BD6","Sweeping Edge":"#D9D9D9","Life Drain":"#C21F3A","Triage":"#A45C69","Ignore Protection":"#966076","Melee Protection":"#006329","Magic Protection":"#B887D1","Fire Immune":"#737A4C","Thorns":"#7CB67C","Hearty":"#696EA6","Absorption":"#F0B326","Sanctified":"#FFF2A8","Invulnerable":"#817449","Stat Decrease Immune":"#856C68","Negate Immune":"#6C6C7A","Inferno":"#E08A59","On Fire":"#E08A59","Poisonous":"#94B44A","Poison":"#94B44A","Blight":"#1B7B58","Blighted":"#1B7B58","Dreaming":"#7D61B1","Frozen":"#7FD4FF","Negated":"#6C6C7A","Clucking":"#F2C14E","Grounded":"#268035","Marked":"#C23B3B","Soul Link":"#FFFFFF","Scry":"#85658C","Corrupted":"#B292AA","Kicker":"#49F2D6","Evolve":"#83668C","Possess":"#A694C0","Doom":"#B79393","Re-Equip":"#B082FF"};
+const lum=h=>{const[r,g,b]=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b};
+const cr=(a,b)=>{const[x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return(x+.05)/(y+.05)};
+const bgFor=h=>cr(h,'#20242d')>=cr(h,'#f2f3f7')?'#20242d':'#f2f3f7';
+const HLL=[...KWL.filter(k=>KCOL[k[1]]).map(k=>[k[1],k[2]]),['Active',/\bRepeatable Active\b/],['Blight',/\bBlight\b/]].sort((a,b)=>b[0].length-a[0].length);
+const HLRE=new RegExp(HLL.map(k=>'(?:'+k[1].source+')').join('|'),'g');
+function hl(t,esc){let out='',last=0;t=String(t??'');
+ t.replace(HLRE,(m,off)=>{const k=HLL.find(k=>new RegExp('^(?:'+k[1].source+')$').test(m));const c=KCOL[k[0]];
+  out+=esc(t.slice(last,off))+`<span class="k" style="color:${c}${PILL?`;background:${bgFor(c)}`:''}">${esc(m)}</span>`;last=off+m.length;return m});
+ return out+esc(t.slice(last))}
+/*ENDHL*/
+let ks=new Set();
+const kwOk=c=>{if(!ks.size)return true;const m=[...ks];return $('#km').value==='any'?m.some(k=>c.kw.has(k)):m.every(k=>c.kw.has(k))};
 const colorOf=c=>Object.keys(c.mana_cost||{}).filter(k=>k!=='nihilo'&&c.mana_cost[k]>0);
 const colorOk=c=>{if(!sel.size)return true;const cs=colorOf(c);
  if($('#fm').value==='only')return cs.every(k=>sel.has(k));
@@ -69,13 +103,14 @@ function readHash(){const m=location.hash.match(/d=([^&]*)/);deck={};missing=0;i
 const writeHash=()=>history.replaceState(null,'','#d='+Object.entries(deck).map(([i,n])=>i+'x'+n).join(','));
 function render(){
  const q=$('#q').value.toLowerCase(),ft=$('#ft').value,fy=$('#fy').value;
- $('#list').innerHTML=cards.filter(c=>(!ft||c.tier===ft)&&(!fy||c.type===fy)&&(!q||(c.name+' '+c.description).toLowerCase().includes(q))&&colorOk(c))
-  .map(c=>`<div class="row"><div class="m"><b>${esc(c.name)}</b> <span class="tag ${c.tier}">${c.tier}</span> <span class="tag">${c.type}</span> ${cost(c)}
-  ${c.type==='Mob'?` · ${c.power}/${c.health}`:''}${c.species?.length?` · ${esc(c.species.join(', '))}`:''}<div class="d">${esc(c.description)}</div></div>
+ $('#list').innerHTML=cards.filter(c=>(!ft||c.tier===ft)&&(!fy||c.type===fy)&&(!q||(c.name+' '+c.description).toLowerCase().includes(q))&&colorOk(c)&&kwOk(c))
+  .map(c=>`<div class="row"><div class="m"><b>${esc(c.name)}</b> <span class="tag ${c.tier}">${c.tier}</span> <span class="tag t-${esc(c.type)}">${c.type}</span> ${cost(c)}
+  ${c.type==='Mob'?` · ${c.power}/${c.health}`:''}${c.species?.length?` · ${esc(c.species.join(', '))}`:''}<div class="d">${hl(c.description,esc)}</div></div>
   <button data-add="${c.id}" ${canAdd(deck,by,c)?'':'disabled'}>+</button></div>`).join('')||'<p>No cards match.</p>';
  $('#chips').innerHTML=COLS.map(([k,l])=>`<button data-col="${k}" class="${sel.has(k)?'on':''}">${l}</button>`).join('')+
   `<select id="fm"><option value="any">Any selected rune</option><option value="only"${$('#fm')?.value==='only'?' selected':''}>Only selected runes (+colorless)</option></select>`;
  const b=Array(8).fill(0);for(const i in deck)if(by[i])b[Math.min(7,tot(by[i]))]+=deck[i];const mx=Math.max(1,...b);
+ $('#kwsum').textContent='Keywords'+(ks.size?` (${ks.size})`:'')+' ▾';
  $('#curve').innerHTML=b.map((n,i)=>`<div><span>${n||''}</span><i style="height:${n/mx*60}px"></i>${i===7?'7+':i}</div>`).join('');
  $('#cmd').disabled=!Object.keys(deck).length;
  $('#rules').innerHTML=check(deck,by).map(r=>`<div class="${r.ok?'ok':'no'}">${r.ok?'✔':'✘'} ${esc(r.t)}</div>`).join('');
@@ -85,17 +120,21 @@ function render(){
   .map(c=>`<div class="row" style="padding:4px 0"><div class="m"><span class="${c.tier}">${esc(c.name)}</span> ${cost(c)}</div>×${deck[c.id]}
   <button data-rm="${c.id}">−</button></div>`).join('')||'<span class="d">Add cards with “+”.</span>'}
 document.addEventListener('click',e=>{const a=e.target.dataset.add,r=e.target.dataset.rm,k=e.target.dataset.col;
+ if(!e.target.closest('#kwbox'))$('#kwbox').open=false;
  if(k){sel.has(k)?sel.delete(k):sel.add(k);render()}
  if(a&&canAdd(deck,by,by[a]))deck[a]=(deck[a]||0)+1;
  if(r&&--deck[r]<=0)delete deck[r];
  if(a||r){missing=0;writeHash();render()}});
 ['#q','#ft','#fy'].forEach(s=>$(s).addEventListener('input',render));
-document.addEventListener('change',e=>{if(e.target.id==='fm')render()});
+document.addEventListener('change',e=>{const w=e.target.dataset.kw;if(w){e.target.checked?ks.add(w):ks.delete(w);render()}else if(e.target.id==='fm'||e.target.id==='km')render()});
 $('#cmd').onclick=async()=>{const ids=[];for(const i of Object.keys(deck).map(Number).sort((a,b)=>a-b))for(let n=0;n<deck[i];n++)ids.push(i);
  await navigator.clipboard.writeText(`/runestonebag import [${ids.join(',')}]`);$('#cmd').textContent='Copied!';setTimeout(()=>$('#cmd').textContent='Copy in-game command',1500)};
+$('#kwclear').onclick=()=>{ks.clear();document.querySelectorAll('#kwchips input').forEach(i=>i.checked=false);render()};
 $('#clear').onclick=()=>{deck={};missing=0;writeHash();render()};
 $('#share').onclick=async()=>{await navigator.clipboard.writeText(location.href);$('#share').textContent='Copied!';setTimeout(()=>$('#share').textContent='Copy share link',1500)};
 load().then(all=>{cards=all.filter(c=>c.obtainable&&c.tier!=='Token').sort((a,b)=>tot(a)-tot(b)||a.name.localeCompare(b.name));
- by=Object.fromEntries(cards.map(c=>[c.id,c]));readHash();render()})
+ cards.forEach(c=>{c.kw=kwOf(c.description);c.kw.forEach(k=>kwN[k]=(kwN[k]||0)+1)});
+ by=Object.fromEntries(cards.map(c=>[c.id,c]));
+ $('#kwchips').innerHTML=Object.keys(KW).map(g=>`<div class="kwg"><small>${g}</small>`+KWL.filter(k=>k[0]===g&&kwN[k[1]]).map(k=>`<label><input type="checkbox" data-kw="${esc(k[1])}"> ${esc(k[1])} <span>${kwN[k[1]]}</span></label>`).join('')+'</div>').join('');readHash();render()})
  .catch(()=>{$('#src').textContent='Could not load cards (API blocked and no cards.json yet — run the GitHub Action once).'});
 </script></body></html>
