@@ -27,6 +27,8 @@ summary::-webkit-details-marker{display:none}
 .seg{margin-left:auto;display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .rbar{display:flex;height:22px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--bg)}.rbar div{min-width:20px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600}
 .lgd{margin-top:4px;font-size:12px;color:var(--mut)}.lg{margin-right:10px;white-space:nowrap}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);width:min(520px,92vw)}dialog::backdrop{background:rgba(0,0,0,.5)}
+textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px}
 .k{padding:0 3px;border-radius:3px;font-weight:600}.kwg small{display:block;color:var(--mut);margin:8px 0 2px}.kwg label{display:flex;gap:6px;align-items:center;padding:2px 0;cursor:pointer}.kwg label span{margin-left:auto;color:var(--mut);font-size:12px}
 .chips button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .bars{display:flex;align-items:flex-end;gap:4px;height:92px}
@@ -44,9 +46,14 @@ summary::-webkit-details-marker{display:none}
 <div class="bar">Match <select id="km"><option value="all">all selected</option><option value="any">any selected</option></select> <button id="kwclear">Clear</button></div>
 <div id="kwchips"></div></div></details>
 <div id="list"></div></section>
-<aside><div id="rules"></div><div id="warn"></div><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Card types</h3><div id="ratio"></div><div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button></div>
+<aside><div id="rules"></div><div id="warn"></div><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Card types</h3><div id="ratio"></div><div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button><button id="imp-open">Import from game</button></div>
 <h3>Deck</h3><div id="deck"></div></aside>
 </main>
+<dialog id="dlg"><h3 style="margin-top:0">Import deck from game</h3>
+<p class="d">Paste the command exported in game, e.g. <code>/runestonebag import [22,22,31,…]</code></p>
+<textarea id="imp" rows="5" placeholder="/runestonebag import [22,22,22,31,31,…]"></textarea>
+<div id="impmsg" class="d" style="margin:6px 0"></div>
+<div class="bar"><button id="impok" type="button" disabled>Import</button><button id="impcancel" type="button">Cancel</button></div></dialog>
 <script>
 const API='https://api.playmonumenta.com/runestones';
 /*RULES*/
@@ -109,6 +116,10 @@ const colorOk=c=>{if(!sel.size)return true;const cs=colorOf(c);
  return cs.length?cs.some(k=>sel.has(k)):sel.has('none')};
 async function load(){try{const r=await fetch(API,{cache:'no-store'});if(!r.ok)throw 0;$('#src').textContent='Source: live API';return(await r.json()).cards}
  catch(e){const r=await fetch('cards.json');$('#src').textContent='Source: saved snapshot (live API unreachable)';return(await r.json()).cards}}
+/*IMPORT*/
+function parseImport(t){const m=String(t).match(/\[([^\]]*)\]/);const body=m?m[1]:String(t).replace(/\/?runestonebag\s+import/i,'');
+ const raw={};for(const x of body.match(/\d+/g)||[])raw[+x]=(raw[+x]||0)+1;return raw}
+/*ENDIMPORT*/
 /*SHARE*/
 // Compact share code: each distinct card = 12 bits (10-bit id + 2-bit copies), sorted by id, base64url. Old "#d=1x3,2x1" links still load.
 function encodeDeck(d){const ids=Object.keys(d).map(Number).filter(i=>i>0&&i<1024&&d[i]>0).sort((a,b)=>a-b);let bits='';
@@ -158,6 +169,14 @@ document.addEventListener('change',e=>{const w=e.target.dataset.kw;if(w){e.targe
 $('#cmd').onclick=async()=>{const ids=[];for(const i of Object.keys(deck).map(Number).sort((a,b)=>a-b))for(let n=0;n<deck[i];n++)ids.push(i);
  await navigator.clipboard.writeText(`/runestonebag import [${ids.join(',')}]`);$('#cmd').textContent='Copied!';setTimeout(()=>$('#cmd').textContent='Copy in-game command',1500)};
 $('#kwclear').onclick=()=>{ks.clear();document.querySelectorAll('#kwchips input').forEach(i=>i.checked=false);render()};
+function impPreview(){const raw=parseImport($('#imp').value),ids=Object.keys(raw),ok=ids.filter(i=>by[i]),bad=ids.filter(i=>!by[i]);
+ const n=ok.reduce((a,i)=>a+raw[i],0);
+ $('#impmsg').textContent=!ids.length?'Nothing recognised yet.':`${n} card(s), ${ok.length} distinct.`+(bad.length?` Ignored unknown/unavailable id(s): ${bad.join(', ')}.`:'')+(ok.length&&Object.keys(deck).length?' This replaces your current deck.':'');
+ $('#impok').disabled=!ok.length;return raw}
+$('#imp-open').onclick=()=>{$('#imp').value='';impPreview();$('#dlg').showModal();$('#imp').focus()};
+$('#imp').addEventListener('input',impPreview);
+$('#impcancel').onclick=()=>$('#dlg').close();
+$('#impok').onclick=()=>{const raw=impPreview();deck={};missing=0;for(const i in raw)if(by[i])deck[i]=raw[i];writeHash();$('#dlg').close();render()};
 $('#clear').onclick=()=>{deck={};missing=0;writeHash();render()};
 $('#share').onclick=async()=>{await navigator.clipboard.writeText(location.href);$('#share').textContent='Copied!';setTimeout(()=>$('#share').textContent='Copy share link',1500)};
 load().then(all=>{cards=all.filter(c=>c.obtainable&&c.tier!=='Token').sort((a,b)=>tot(a)-tot(b)||a.name.localeCompare(b.name));
