@@ -16,7 +16,8 @@ button{cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
 .row .m{flex:1;min-width:0}.row b{font-weight:600}.d{color:var(--mut);font-size:12px;white-space:pre-line}
 .tag{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid var(--line);color:var(--mut)}
 .Boss{color:#c0392b}.Elite{color:#b8860b}
-aside{position:sticky;top:8px;align-self:start;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--card)}
+aside{position:sticky;top:8px;align-self:start;max-height:calc(100vh - 16px);overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--card)}
+#deck{height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--bg)}
 .ok{color:var(--ok)}.no{color:var(--bad)}aside h3{margin:12px 0 4px;font-size:13px}
 #warn{color:var(--bad);font-size:12px}
 details{position:relative;margin-bottom:10px}summary{list-style:none;display:inline-block;cursor:pointer;padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
@@ -24,6 +25,8 @@ summary::-webkit-details-marker{display:none}
 .kwpanel{position:absolute;z-index:5;top:34px;left:0;width:300px;max-width:92vw;max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .tag.t-Mob{background:#E0D3B9;border-color:#E0D3B9;color:#1d2330}.tag.t-Spell{background:#508CA8;border-color:#508CA8;color:#10151c}.tag.t-Artifact{background:#AE4C3E;border-color:#AE4C3E;color:#fff}
 .seg{margin-left:auto;display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.rbar{display:flex;height:22px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--bg)}.rbar div{min-width:20px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600}
+.lgd{margin-top:4px;font-size:12px;color:var(--mut)}.lg{margin-right:10px;white-space:nowrap}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
 .k{padding:0 3px;border-radius:3px;font-weight:600}.kwg small{display:block;color:var(--mut);margin:8px 0 2px}.kwg label{display:flex;gap:6px;align-items:center;padding:2px 0;cursor:pointer}.kwg label span{margin-left:auto;color:var(--mut);font-size:12px}
 .chips button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .bars{display:flex;align-items:flex-end;gap:4px;height:92px}
@@ -41,8 +44,8 @@ summary::-webkit-details-marker{display:none}
 <div class="bar">Match <select id="km"><option value="all">all selected</option><option value="any">any selected</option></select> <button id="kwclear">Clear</button></div>
 <div id="kwchips"></div></div></details>
 <div id="list"></div></section>
-<aside><div id="rules"></div><div id="warn"></div><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Deck</h3><div id="deck"></div>
-<div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button></div></aside>
+<aside><div id="rules"></div><div id="warn"></div><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Card types</h3><div id="ratio"></div><div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button></div>
+<h3>Deck</h3><div id="deck"></div></aside>
 </main>
 <script>
 const API='https://api.playmonumenta.com/runestones';
@@ -106,9 +109,20 @@ const colorOk=c=>{if(!sel.size)return true;const cs=colorOf(c);
  return cs.length?cs.some(k=>sel.has(k)):sel.has('none')};
 async function load(){try{const r=await fetch(API,{cache:'no-store'});if(!r.ok)throw 0;$('#src').textContent='Source: live API';return(await r.json()).cards}
  catch(e){const r=await fetch('cards.json');$('#src').textContent='Source: saved snapshot (live API unreachable)';return(await r.json()).cards}}
-function readHash(){const m=location.hash.match(/d=([^&]*)/);deck={};missing=0;if(!m)return;
- for(const p of m[1].split(',')){const[i,n]=p.split('x').map(Number);if(by[i])deck[i]=n;else if(i)missing++}}
-const writeHash=()=>history.replaceState(null,'','#d='+Object.entries(deck).map(([i,n])=>i+'x'+n).join(','));
+/*SHARE*/
+// Compact share code: each distinct card = 12 bits (10-bit id + 2-bit copies), sorted by id, base64url. Old "#d=1x3,2x1" links still load.
+function encodeDeck(d){const ids=Object.keys(d).map(Number).filter(i=>i>0&&i<1024&&d[i]>0).sort((a,b)=>a-b);let bits='';
+ for(const i of ids)bits+=i.toString(2).padStart(10,'0')+Math.min(3,d[i]).toString(2).padStart(2,'0');
+ let bin='';for(let k=0;k<bits.length;k+=8)bin+=String.fromCharCode(parseInt(bits.slice(k,k+8).padEnd(8,'0'),2));
+ return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function decodeDeck(c){const b64=c.replace(/-/g,'+').replace(/_/g,'/');const bin=atob(b64+'='.repeat((4-b64.length%4)%4));let bits='';
+ for(const ch of bin)bits+=ch.charCodeAt(0).toString(2).padStart(8,'0');const out={};
+ for(let k=0;k+12<=bits.length;k+=12){const id=parseInt(bits.slice(k,k+10),2),n=parseInt(bits.slice(k+10,k+12),2);if(id&&n)out[id]=n}return out}
+/*ENDSHARE*/
+function readHash(){deck={};missing=0;let raw={};const c=location.hash.match(/c=([\w-]*)/),m=location.hash.match(/d=([^&]*)/);
+ try{if(c)raw=decodeDeck(c[1]);else if(m)for(const p of m[1].split(',')){const[i,n]=p.split('x').map(Number);if(i)raw[i]=n}}catch(e){raw={}}
+ for(const i in raw){if(by[i])deck[i]=raw[i];else missing++}}
+const writeHash=()=>history.replaceState(null,'',location.pathname+location.search+(Object.keys(deck).length?'#c='+encodeDeck(deck):''));
 function render(){
  const q=$('#q').value.toLowerCase(),ft=$('#ft').value,fy=$('#fy').value;
  $('#list').innerHTML=cards.filter(c=>(!ft||c.tier===ft)&&(!fy||c.type===fy)&&(!q||(c.name+' '+c.description+' '+(lang==='zh'&&zhMap?zhMap[c.id]||'':'')).toLowerCase().includes(q))&&colorOk(c)&&kwOk(c))
@@ -120,6 +134,11 @@ function render(){
  const b=Array(8).fill(0);for(const i in deck)if(by[i])b[Math.min(7,tot(by[i]))]+=deck[i];const mx=Math.max(1,...b);
  $('#kwsum').textContent='Keywords'+(ks.size?` (${ks.size})`:'')+' ▾';
  $('#curve').innerHTML=b.map((n,i)=>`<div><span>${n||''}</span><i style="height:${n/mx*60}px"></i>${i===7?'7+':i}</div>`).join('');
+ const TC={Mob:['#E0D3B9','#1d2330'],Spell:['#508CA8','#10151c'],Artifact:['#AE4C3E','#fff']},tc={Mob:0,Spell:0,Artifact:0};
+ for(const i in deck)if(by[i]&&tc[by[i].type]!=null)tc[by[i].type]+=deck[i];
+ const tn=tc.Mob+tc.Spell+tc.Artifact;
+ $('#ratio').innerHTML=`<div class="rbar">`+Object.keys(tc).filter(k=>tc[k]).map(k=>`<div style="width:${tc[k]/tn*100}%;background:${TC[k][0]};color:${TC[k][1]}">${tc[k]}</div>`).join('')+`</div><div class="lgd">`+
+  Object.keys(tc).map(k=>`<span class="lg"><i style="background:${TC[k][0]}"></i>${k} ${tc[k]}${tn?` (${Math.round(tc[k]/tn*100)}%)`:''}</span>`).join('')+`</div>`;
  $('#cmd').disabled=!Object.keys(deck).length;
  $('#rules').innerHTML=check(deck,by).map(r=>`<div class="${r.ok?'ok':'no'}">${r.ok?'✔':'✘'} ${esc(r.t)}</div>`).join('');
  $('#warn').textContent=missing?`${missing} card(s) in this link no longer exist and were removed.`:'';
