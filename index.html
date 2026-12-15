@@ -7,8 +7,13 @@
 *{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 h1{font-size:18px;margin:0}#src{color:var(--mut);font-size:12px}
-main{display:grid;grid-template-columns:1fr 340px;gap:16px;padding:16px;max-width:1200px;margin:auto}
-@media(max-width:800px){main{grid-template-columns:1fr}}
+main{display:grid;grid-template-columns:minmax(380px,1.1fr) minmax(0,1fr);gap:16px;padding:16px;max-width:1300px;margin:auto}
+main.pc{grid-template-columns:minmax(380px,720px) 170px;justify-content:center}
+aside{order:-1}
+@media(max-width:800px){main,main.pc{grid-template-columns:1fr;padding:10px;gap:10px}
+ aside{position:static;max-height:none;overflow:visible;padding:10px}
+ #deck{height:34vh;min-height:180px;font-size:14px}.bars{height:70px}
+ #rules{font-size:13px}.bar button{padding:4px 7px;font-size:13px}}
 input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 button{cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
 .bar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}.bar input{flex:1;min-width:140px}
@@ -17,7 +22,7 @@ button{cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
 .tag{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid var(--line);color:var(--mut)}
 .Boss{color:#c0392b}.Elite{color:#b8860b}
 aside{position:sticky;top:8px;align-self:start;max-height:calc(100vh - 16px);overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--card)}
-#deck{height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--bg)}
+#deck{font-size:15px;height:clamp(300px,52vh,560px);overflow-y:auto;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--bg)}
 .ok{color:var(--ok)}.no{color:var(--bad)}aside h3{margin:12px 0 4px;font-size:13px}
 #warn{color:var(--bad);font-size:12px}
 details{position:relative;margin-bottom:10px}summary{list-style:none;display:inline-block;cursor:pointer;padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
@@ -37,7 +42,7 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px
 </style></head><body>
 <header><h1>Runestones Deck Builder</h1><span id="src">Loading cards…</span><span class="seg"><button data-lang="en">EN</button><button data-lang="zh">中文</button></span></header>
 <main>
-<section><div class="bar">
+<section><details id="pool" open><summary>All cards ▾</summary><div class="bar" style="margin-top:10px">
 <input id="q" placeholder="Search name / text">
 <select id="ft"><option value="">All tiers</option><option>Normal</option><option>Elite</option><option>Boss</option></select>
 <select id="fy"><option value="">All types</option><option>Mob</option><option>Artifact</option><option>Spell</option></select></div>
@@ -45,9 +50,9 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px
 <details id="kwbox"><summary id="kwsum">Keywords ▾</summary><div class="kwpanel">
 <div class="bar">Match <select id="km"><option value="all">all selected</option><option value="any">any selected</option></select> <button id="kwclear">Clear</button></div>
 <div id="kwchips"></div></div></details>
-<div id="list"></div></section>
-<aside><div id="rules"></div><div id="warn"></div><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Card types</h3><div id="ratio"></div><div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button><button id="imp-open">Import from game</button></div>
-<h3>Deck</h3><div id="deck"></div></aside>
+<div id="list"></div></details></section>
+<aside><div id="rules"></div><div id="warn"></div><details id="stats" open><summary>Stats ▾</summary><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Card types</h3><div id="ratio"></div></details><div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button><button id="imp-open">Import from game</button></div>
+<h3>Deck <span id="dcount" style="color:var(--mut);font-weight:400"></span></h3><div id="deck"></div></aside>
 </main>
 <dialog id="dlg"><h3 style="margin-top:0">Import deck from game</h3>
 <p class="d">Paste the command exported in game, e.g. <code>/runestonebag import [22,22,31,…]</code></p>
@@ -150,13 +155,14 @@ function render(){
  const tn=tc.Mob+tc.Spell+tc.Artifact;
  $('#ratio').innerHTML=`<div class="rbar">`+Object.keys(tc).filter(k=>tc[k]).map(k=>`<div style="width:${tc[k]/tn*100}%;background:${TC[k][0]};color:${TC[k][1]}">${tc[k]}</div>`).join('')+`</div><div class="lgd">`+
   Object.keys(tc).map(k=>`<span class="lg"><i style="background:${TC[k][0]}"></i>${k} ${tc[k]}${tn?` (${Math.round(tc[k]/tn*100)}%)`:''}</span>`).join('')+`</div>`;
+ $('#dcount').textContent=Object.keys(deck).length?`(${Object.values(deck).reduce((a,b)=>a+b,0)} cards)`:'';
  $('#cmd').disabled=!Object.keys(deck).length;
  $('#rules').innerHTML=check(deck,by).map(r=>`<div class="${r.ok?'ok':'no'}">${r.ok?'✔':'✘'} ${esc(r.t)}</div>`).join('');
  $('#warn').textContent=missing?`${missing} card(s) in this link no longer exist and were removed.`:'';
  const o={Boss:0,Elite:1,Normal:2};
  $('#deck').innerHTML=Object.keys(deck).map(i=>by[i]).sort((a,b)=>o[a.tier]-o[b.tier]||tot(a)-tot(b)||a.name.localeCompare(b.name))
-  .map(c=>`<div class="row" style="padding:4px 0"><div class="m"><span class="${c.tier}">${esc(c.name)}</span> ${cost(c)}</div>×${deck[c.id]}
-  <button data-rm="${c.id}">−</button></div>`).join('')||'<span class="d">Add cards with “+”.</span>'}
+  .map(c=>`<div class="row" style="padding:4px 0"><div class="m"><span class="${c.tier}">${esc(c.name)}</span> <span class="tag t-${esc(c.type)}">${c.type}</span> ${cost(c)}</div>×${deck[c.id]}
+  <button data-rm="${c.id}">−</button><button data-add="${c.id}" ${canAdd(deck,by,c)?'':'disabled'}>+</button></div>`).join('')||'<span class="d">Add cards with “+”.</span>'}
 document.addEventListener('click',e=>{const a=e.target.dataset.add,r=e.target.dataset.rm,k=e.target.dataset.col,lg=e.target.dataset.lang;
  if(lg)setLang(lg);
  if(!e.target.closest('#kwbox'))$('#kwbox').open=false;
@@ -177,11 +183,17 @@ $('#imp-open').onclick=()=>{$('#imp').value='';impPreview();$('#dlg').showModal(
 $('#imp').addEventListener('input',impPreview);
 $('#impcancel').onclick=()=>$('#dlg').close();
 $('#impok').onclick=()=>{const raw=impPreview();deck={};missing=0;for(const i in raw)if(by[i])deck[i]=raw[i];writeHash();$('#dlg').close();render()};
+const syncPool=()=>{$('main').classList.toggle('pc',!$('#pool').open);$('#pool>summary').textContent='All cards '+($('#pool').open?'▾':'▸')};
+$('#pool').addEventListener('toggle',()=>{syncPool();try{localStorage.setItem('pool',$('#pool').open?'1':'0')}catch(e){}});
+const syncStats=()=>$('#stats>summary').textContent='Stats '+($('#stats').open?'▾':'▸');
+$('#stats').addEventListener('toggle',syncStats);
+function initPool(){let v=null;try{v=localStorage.getItem('pool')}catch(e){}
+ $('#pool').open=v===null?!Object.keys(deck).length:v==='1';syncPool()}
 $('#clear').onclick=()=>{deck={};missing=0;writeHash();render()};
 $('#share').onclick=async()=>{await navigator.clipboard.writeText(location.href);$('#share').textContent='Copied!';setTimeout(()=>$('#share').textContent='Copy share link',1500)};
 load().then(all=>{cards=all.filter(c=>c.obtainable&&c.tier!=='Token').sort((a,b)=>tot(a)-tot(b)||a.name.localeCompare(b.name));
  cards.forEach(c=>{c.kw=kwOf(c.description);c.kw.forEach(k=>kwN[k]=(kwN[k]||0)+1)});
  by=Object.fromEntries(cards.map(c=>[c.id,c]));
- $('#kwchips').innerHTML=Object.keys(KW).map(g=>`<div class="kwg"><small>${g}</small>`+KWL.filter(k=>k[0]===g&&kwN[k[1]]).map(k=>`<label><input type="checkbox" data-kw="${esc(k[1])}"> ${esc(k[1])} <span>${kwN[k[1]]}</span></label>`).join('')+'</div>').join('');readHash();setLang(lang)})
+ $('#kwchips').innerHTML=Object.keys(KW).map(g=>`<div class="kwg"><small>${g}</small>`+KWL.filter(k=>k[0]===g&&kwN[k[1]]).map(k=>`<label><input type="checkbox" data-kw="${esc(k[1])}"> ${esc(k[1])} <span>${kwN[k[1]]}</span></label>`).join('')+'</div>').join('');readHash();initPool();if(matchMedia('(max-width:800px)').matches)$('#stats').open=false;syncStats();setLang(lang)})
  .catch(()=>{$('#src').textContent='Could not load cards (API blocked and no cards.json yet — run the GitHub Action once).'});
 </script></body></html>
