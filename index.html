@@ -10,10 +10,14 @@ h1{font-size:18px;margin:0}#src{color:var(--mut);font-size:12px}
 main{display:grid;grid-template-columns:minmax(380px,1.1fr) minmax(0,1fr);gap:16px;padding:16px;max-width:1300px;margin:auto}
 main.pc{grid-template-columns:minmax(380px,720px) 170px;justify-content:center}
 aside{order:-1}
+#dhead{display:none}
 @media(max-width:800px){main,main.pc{grid-template-columns:1fr;padding:10px;gap:10px}
  aside{position:static;max-height:none;overflow:visible;padding:10px}
- #deck{height:34vh;min-height:180px;font-size:14px}.bars{height:70px}
- #rules{font-size:13px}.bar button{padding:4px 7px;font-size:13px}}
+ #deck{font-size:14px;min-height:0}.bars{height:70px}
+ #rules{font-size:13px}.bar button{padding:4px 7px;font-size:13px}
+ #dhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}#dhead .dctl{margin-left:auto;display:flex;gap:4px}
+ aside[data-lv="0"]>:not(#dhead){display:none}aside[data-lv="0"] #dhead{margin-bottom:0}
+ aside[data-lv="1"] #deck{height:120px}aside[data-lv="2"] #deck{height:220px}aside[data-lv="3"] #deck{height:40vh}}
 input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 button{cursor:pointer}button:disabled{opacity:.35;cursor:not-allowed}
 .bar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}.bar input{flex:1;min-width:140px}
@@ -51,7 +55,7 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px
 <div class="bar">Match <select id="km"><option value="all">all selected</option><option value="any">any selected</option></select> <button id="kwclear">Clear</button></div>
 <div id="kwchips"></div></div></details>
 <div id="list"></div></details></section>
-<aside><div id="rules"></div><div id="warn"></div><details id="stats" open><summary>Stats ▾</summary><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Card types</h3><div id="ratio"></div></details><div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button><button id="imp-open">Import from game</button></div>
+<aside><div id="dhead"><b>Deck <span id="dcount2"></span></b><span id="dstat"></span><span class="dctl"><button id="dminus" aria-label="Shrink deck panel">−</button><button id="dplus" aria-label="Grow deck panel">+</button></span></div><div id="rules"></div><div id="warn"></div><details id="stats" open><summary>Stats ▾</summary><h3>Cost curve (total cost)</h3><div class="bars" id="curve"></div><h3>Card types</h3><div id="ratio"></div></details><div class="bar" style="margin-top:10px"><button id="cmd">Copy in-game command</button><button id="share">Copy share link</button><button id="clear">Clear</button><button id="imp-open">Import from game</button></div>
 <h3>Deck <span id="dcount" style="color:var(--mut);font-weight:400"></span></h3><div id="deck"></div></aside>
 </main>
 <dialog id="dlg"><h3 style="margin-top:0">Import deck from game</h3>
@@ -155,7 +159,9 @@ function render(){
  const tn=tc.Mob+tc.Spell+tc.Artifact;
  $('#ratio').innerHTML=`<div class="rbar">`+Object.keys(tc).filter(k=>tc[k]).map(k=>`<div style="width:${tc[k]/tn*100}%;background:${TC[k][0]};color:${TC[k][1]}">${tc[k]}</div>`).join('')+`</div><div class="lgd">`+
   Object.keys(tc).map(k=>`<span class="lg"><i style="background:${TC[k][0]}"></i>${k} ${tc[k]}${tn?` (${Math.round(tc[k]/tn*100)}%)`:''}</span>`).join('')+`</div>`;
- $('#dcount').textContent=Object.keys(deck).length?`(${Object.values(deck).reduce((a,b)=>a+b,0)} cards)`:'';
+ const dn=Object.values(deck).reduce((a,b)=>a+b,0),bad=check(deck,by).filter(r=>!r.ok).length;
+ $('#dcount').textContent=dn?`(${dn} cards)`:'';$('#dcount2').textContent=dn?`(${dn})`:'';
+ $('#dstat').textContent=dn?(bad?`✘ ${bad}`:'✔'):'';$('#dstat').style.color=bad?'var(--bad)':'var(--ok)';
  $('#cmd').disabled=!Object.keys(deck).length;
  $('#rules').innerHTML=check(deck,by).map(r=>`<div class="${r.ok?'ok':'no'}">${r.ok?'✔':'✘'} ${esc(r.t)}</div>`).join('');
  $('#warn').textContent=missing?`${missing} card(s) in this link no longer exist and were removed.`:'';
@@ -185,6 +191,9 @@ $('#impcancel').onclick=()=>$('#dlg').close();
 $('#impok').onclick=()=>{const raw=impPreview();deck={};missing=0;for(const i in raw)if(by[i])deck[i]=raw[i];writeHash();$('#dlg').close();render()};
 const syncPool=()=>{$('main').classList.toggle('pc',!$('#pool').open);$('#pool>summary').textContent='All cards '+($('#pool').open?'▾':'▸')};
 $('#pool').addEventListener('toggle',()=>{syncPool();try{localStorage.setItem('pool',$('#pool').open?'1':'0')}catch(e){}});
+let dlv=1;try{const v=localStorage.getItem('dlv');if(v!==null)dlv=+v}catch(e){}
+function setDlv(v){dlv=Math.max(0,Math.min(3,v));$('aside').dataset.lv=dlv;try{localStorage.setItem('dlv',dlv)}catch(e){}}
+$('#dminus').onclick=()=>setDlv(dlv-1);$('#dplus').onclick=()=>setDlv(dlv+1);setDlv(dlv);
 const syncStats=()=>$('#stats>summary').textContent='Stats '+($('#stats').open?'▾':'▸');
 $('#stats').addEventListener('toggle',syncStats);
 function initPool(){let v=null;try{v=localStorage.getItem('pool')}catch(e){}
